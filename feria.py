@@ -251,12 +251,29 @@ def valores_feria(base, ajustes, k):
     return {c: aj.get(c, b.get(c, math.nan)) for c in CAMPOS}
 
 
+# Productos sin fila en Modelo: pesan en el envío como un producto de tamaño parecido.
+PESO_COMO = {'Luxury Keychain': 'Luggage Tag', 'Leather Notebook Cover Midori': 'Golf Glove Case',
+             'Leather Zip Pouch': 'Golf Glove Case'}
+
+
+def _unid_caja(base, k):
+    uc = base_de(base, k).get('unid_caja', math.nan)
+    if uc and not math.isnan(uc) and uc > 0:
+        return uc
+    ref = PESO_COMO.get(k[0])
+    if ref:
+        for (p, _c), b in base.items():
+            if p == ref and b.get('unid_caja') and not math.isnan(b['unid_caja']) and b['unid_caja'] > 0:
+                return b['unid_caja']
+    return math.nan
+
+
 def repartir_envio(base, stock, total):
     """Reparte el envío total del lote por tamaño: cada unidad pesa 1/unid_caja (un Duffle
-    ocupa más caja que un Luggage Tag). Sin unid/caja, la unidad pesa como el promedio.
-    → {(p, c): envío por unidad}"""
+    ocupa más caja que un Luggage Tag). Los productos sin unid/caja pesan como el de PESO_COMO;
+    si tampoco, como el promedio.  → {(p, c): envío por unidad}"""
     llevadas = {k: q for k, q in stock.items() if q > 0}
-    uc = {k: base_de(base, k).get('unid_caja', math.nan) for k in llevadas}
+    uc = {k: _unid_caja(base, k) for k in llevadas}
     pesos = {k: 1 / u for k, u in uc.items() if u and not math.isnan(u) and u > 0}
     prom = sum(pesos.values()) / len(pesos) if pesos else 1.0
     peso = {k: pesos.get(k, prom) for k in llevadas}
