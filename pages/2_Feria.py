@@ -272,7 +272,7 @@ with st.expander(f"Ventas de hoy ({len(de_hoy)})"):
                      f"{html.escape(str(r['Producto']))} {html.escape(str(r['Cuero']))} × {r['Cantidad']} · "
                      f"{html.escape(str(r.get('Pago', '')))}</span><span>{money(r['Total'])}</span></div>",
                      unsafe_allow_html=True)
-        if anul or not st.session_state.get('admin'):
+        if anul:
             continue
         with c_e.popover("Editar", width='stretch'):
             fila = r['_fila']
