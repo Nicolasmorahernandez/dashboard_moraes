@@ -214,12 +214,16 @@ else:
         precio, costo = precios[(sel, cuero)]
         disp = disponible(sel, cuero)
         tope = F.descuento_tope(precio, costo, cfg['desc_max'], cfg['margen_min'])
-        if tope > 0:
-            desc = st.slider(f"Descuento (hasta {tope}%)", 0, tope, 0, step=1, format='%d%%', key='f_w_desc')
-        else:
-            desc = 0
-            st.markdown("<div class='nota'>Este producto no tiene descuento.</div>", unsafe_allow_html=True)
-        final = F.precio_final(precio, desc)
+        desc = st.slider(f"Descuento (autorizado hasta {tope}%)" if tope > 0 else "Descuento (este producto no tiene descuento autorizado)",
+                         0, 70, 0, step=1, format='%d%%', key='f_w_desc')
+        pf = st.number_input("O escribe el precio final acordado ($)", min_value=0.0, max_value=float(precio), value=0.0,
+                             step=1.0, key='f_w_pf', help="Déjalo en 0 para usar el descuento de arriba.")
+        final = float(pf) if pf > 0 else F.precio_final(precio, desc)
+        desc = round((1 - final / precio) * 100, 1) if precio else 0
+        desc = int(desc) if desc == int(desc) else desc
+        if desc > tope:
+            st.markdown(f"<div class='aviso'>Este descuento ({desc}%) pasa del autorizado ({tope}%). Se registra igual.</div>",
+                        unsafe_allow_html=True)
         st.markdown(f"<div class='precio'>{money(final)}"
                     f"{f'<span class=tachado>{money(precio)}</span><span class=ahorro>−{desc}%</span>' if desc else ''}</div>",
                     unsafe_allow_html=True)
@@ -250,21 +254,61 @@ else:
                 st.error(f"No se guardó la venta. Revisa la conexión e intenta de nuevo.\n\n`{e}`")
 
 
-# ── Ventas de hoy ─────────────────────────────────────────────────
+# ── Ventas ────────────────────────────────────────────────────────
 st.markdown("")
 with st.expander(f"Ventas de hoy ({len(de_hoy)})"):
-    hoy_todas = [r for r in ventas if str(r.get('Feria', '')).strip() == cfg['feria']
-                 and str(r.get('Fecha', '')).strip() == hoy]
+    de_feria = [r for r in ventas if str(r.get('Feria', '')).strip() == cfg['feria']]
+    fechas = sorted({str(r.get('Fecha', '')).strip() for r in de_feria if str(r.get('Fecha', '')).strip()}, reverse=True)
+    if hoy not in fechas:
+        fechas.insert(0, hoy)
+    fecha_sel = st.selectbox("Día", fechas, index=fechas.index(hoy), key='f_dia')
+    hoy_todas = [r for r in de_feria if str(r.get('Fecha', '')).strip() == fecha_sel]
     if not hoy_todas:
-        st.markdown("<div class='nota'>Aún no hay ventas hoy.</div>", unsafe_allow_html=True)
+        st.markdown("<div class='nota'>No hay ventas ese día.</div>", unsafe_allow_html=True)
     for r in reversed(hoy_todas):
         anul = str(r.get('Estado', '')).lower() == 'anulada'
-        st.markdown(f"<div class='vt{' anulada' if anul else ''}'><span>{html.escape(str(r.get('Hora', '')))} · "
-                    f"{html.escape(str(r['Producto']))} {html.escape(str(r['Cuero']))} × {r['Cantidad']} · "
-                    f"{html.escape(str(r.get('Pago', '')))}</span><span>{money(r['Total'])}</span></div>",
-                    unsafe_allow_html=True)
+        c_v, c_e = st.columns([5, 1.3], vertical_alignment='center')
+        c_v.markdown(f"<div class='vt{' anulada' if anul else ''}'><span>{html.escape(str(r.get('Hora', '')))} · "
+                     f"{html.escape(str(r['Producto']))} {html.escape(str(r['Cuero']))} × {r['Cantidad']} · "
+                     f"{html.escape(str(r.get('Pago', '')))}</span><span>{money(r['Total'])}</span></div>",
+                     unsafe_allow_html=True)
+        if anul or not st.session_state.get('admin'):
+            continue
+        with c_e.popover("Editar", width='stretch'):
+            fila = r['_fila']
+            lista = F._num(r.get('Precio lista'), 0.0)
+            actual = F._num(r.get('Precio final'), 0.0)
+            tot_disp = disponible(str(r['Producto']).strip(), str(r['Cuero']).strip()) + r['Cantidad']
+            n_cant = st.number_input("Cantidad", 1, max(tot_disp, r['Cantidad']), r['Cantidad'], 1, key=f'ev_c_{fila}')
+            n_final = st.number_input("Precio final por unidad ($)", 0.0, value=float(actual), step=1.0, key=f'ev_p_{fila}')
+            pagos = list(F.PAGOS)
+            pago_ant = str(r.get('Pago', '')).strip()
+            if pago_ant and pago_ant not in pagos:
+                pagos.append(pago_ant)
+            n_pago = st.selectbox("Pago", pagos, index=pagos.index(pago_ant) if pago_ant in pagos else 0, key=f'ev_g_{fila}')
+            n_desc = round((1 - n_final / lista) * 100, 1) if lista > 0 else 0.0
+            st.markdown(f"<div class='nota'>Descuento: <b>{n_desc:g}%</b> · Total: <b>{money(n_final * n_cant)}</b></div>",
+                        unsafe_allow_html=True)
+            if st.button("Guardar cambios", key=f'ev_s_{fila}', type='primary', width='stretch'):
+                try:
+                    ws_v = _libro().worksheet(F.HOJA_VENTAS)
+                    ws_v.update([[int(n_cant), lista, float(n_desc), float(n_final), float(n_final * n_cant), n_pago]],
+                                f"F{fila}:K{fila}", value_input_option='RAW')
+                    cargar_feria()
+                    st.rerun()
+                except APIError as e:
+                    st.error(f"No pude guardar: `{e}`")
+            if st.button("Anular esta venta", key=f'ev_a_{fila}', width='stretch'):
+                try:
+                    _libro().worksheet(F.HOJA_VENTAS).update_cell(fila, F.CAB_VENTAS.index('Estado') + 1, 'anulada')
+                    cargar_feria()
+                    st.rerun()
+                except APIError as e:
+                    st.error(f"No pude anular: `{e}`")
     por_pago = {}
-    for r in de_hoy:
+    for r in hoy_todas:
+        if str(r.get('Estado', '')).lower() == 'anulada':
+            continue
         por_pago[r.get('Pago', '')] = por_pago.get(r.get('Pago', ''), 0) + r['Total']
     if por_pago:
         st.markdown("<div class='nota'>" + ' · '.join(f"{html.escape(str(k))} {money(v)}" for k, v in por_pago.items())
