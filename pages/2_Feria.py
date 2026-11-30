@@ -279,6 +279,12 @@ with st.expander(f"Ventas de hoy ({len(de_hoy)})"):
             lista = F._num(r.get('Precio lista'), 0.0)
             actual = F._num(r.get('Precio final'), 0.0)
             tot_disp = disponible(str(r['Producto']).strip(), str(r['Cuero']).strip()) + r['Cantidad']
+            try:
+                f_ant = datetime.strptime(str(r.get('Fecha', '')).strip()[:10], '%Y-%m-%d').date()
+            except ValueError:
+                f_ant = ahora.date()
+            n_fecha = st.date_input("Fecha de la venta", value=f_ant, key=f'ev_f_{fila}')
+            n_hora = st.text_input("Hora", value=str(r.get('Hora', '')), key=f'ev_h_{fila}')
             n_cant = st.number_input("Cantidad", 1, max(tot_disp, r['Cantidad']), r['Cantidad'], 1, key=f'ev_c_{fila}')
             n_final = st.number_input("Precio final por unidad ($)", 0.0, value=float(actual), step=1.0, key=f'ev_p_{fila}')
             pagos = list(F.PAGOS)
@@ -286,15 +292,18 @@ with st.expander(f"Ventas de hoy ({len(de_hoy)})"):
             if pago_ant and pago_ant not in pagos:
                 pagos.append(pago_ant)
             n_pago = st.selectbox("Pago", pagos, index=pagos.index(pago_ant) if pago_ant in pagos else 0, key=f'ev_g_{fila}')
+            n_cli = st.text_input("Cliente", value=str(r.get('Cliente', '')), key=f'ev_l_{fila}')
             n_desc = round((1 - n_final / lista) * 100, 1) if lista > 0 else 0.0
             st.markdown(f"<div class='nota'>Descuento: <b>{n_desc:g}%</b> · Total: <b>{money(n_final * n_cant)}</b></div>",
                         unsafe_allow_html=True)
             if st.button("Guardar cambios", key=f'ev_s_{fila}', type='primary', width='stretch'):
                 try:
                     ws_v = _libro().worksheet(F.HOJA_VENTAS)
-                    ws_v.update([[int(n_cant), lista, float(n_desc), float(n_final), float(n_final * n_cant), n_pago]],
-                                f"F{fila}:K{fila}", value_input_option='RAW')
+                    ws_v.update([[n_fecha.strftime('%Y-%m-%d'), n_hora.strip()]], f"A{fila}:B{fila}", value_input_option='RAW')
+                    ws_v.update([[int(n_cant), lista, float(n_desc), float(n_final), float(n_final * n_cant), n_pago, n_cli.strip()]],
+                                f"F{fila}:L{fila}", value_input_option='RAW')
                     cargar_feria()
+                    st.session_state.pop('f_dia', None)
                     st.rerun()
                 except APIError as e:
                     st.error(f"No pude guardar: `{e}`")
