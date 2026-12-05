@@ -267,12 +267,8 @@ proyectado = st.session_state.get('proy_toggle', False)
 
 df_v_cob = df_v[df_v['Cobrado']] if not df_v.empty and 'Cobrado' in df_v.columns else df_v
 df_v_ing = df_v if proyectado else df_v_cob
-_df_g_base = df_g if proyectado else (df_g[df_g['Pagado']] if not df_g.empty else df_g)
-df_g_pag = (
-    _df_g_base[~_df_g_base['En inventario']]
-    if not _df_g_base.empty and 'En inventario' in _df_g_base.columns
-    else _df_g_base
-)
+# Todos los gastos pagados (✅) cuentan; la columna "¿En inventario?" del Sheet se ignora.
+df_g_pag = df_g if proyectado else (df_g[df_g['Pagado']] if not df_g.empty else df_g)
 
 total_ingresos      = df_v_ing['Total (USD)'].sum() if not df_v_ing.empty else 0
 ingresos_por_cobrar = 0 if proyectado else (df_v[~df_v['Cobrado']]['Total (USD)'].sum() if (not df_v.empty and 'Cobrado' in df_v.columns) else 0)
@@ -318,8 +314,6 @@ utilidad_operativa_pct  = (utilidad_operativa / total_ingresos * 100) if total_i
 _dg_limpio = df_gastos.copy() if not df_gastos.empty else pd.DataFrame()
 if not _dg_limpio.empty:
     _dg_limpio = _dg_limpio[_dg_limpio['Pagado']]
-    if 'En inventario' in _dg_limpio.columns:
-        _dg_limpio = _dg_limpio[~_dg_limpio['En inventario']]
 _dv_cob      = df_ventas[df_ventas['Cobrado']] if not df_ventas.empty and 'Cobrado' in df_ventas.columns else df_ventas
 _amz_ing_l   = _dv_cob[_dv_cob['Canal']=='Amazon']['Total (USD)'].sum()  if not _dv_cob.empty else 0
 _dir_ing_l   = _dv_cob[_dv_cob['Canal']=='Directo']['Total (USD)'].sum() if not _dv_cob.empty else 0
@@ -513,40 +507,18 @@ st.markdown('</div>', unsafe_allow_html=True)
 st.markdown("<div style='height:20px'></div>", unsafe_allow_html=True)
 
 # ── Fila 2: Canales ───────────────────────────────────────────────
-_cl, _cr = st.columns([3,1])
-with _cl:
-    st.markdown('<p class="section-label">Desglose por canal</p>', unsafe_allow_html=True)
-with _cr:
-    con_inversion = st.toggle("📦 Con inversión pendiente", key="canal_inversion",
-        help="Activa para incluir costos de inventario comprado pero aún no vendido (envíos, stock en FBA).")
+st.markdown('<p class="section-label">Desglose por canal</p>', unsafe_allow_html=True)
 
-if con_inversion and not df_g.empty:
-    _df_g_inv = df_g[df_g['Pagado']] if not proyectado else df_g
-    _dg_c = _df_g_inv[(_df_g_inv['Tipo']=='Directo')] if 'Tipo' in _df_g_inv.columns else _df_g_inv
-    _pct  = (amazon_ing/(amazon_ing+directo_ing)) if (amazon_ing+directo_ing) else 0.5
-    _ga   = _dg_c[_dg_c['Canal']=='Amazon']['Monto Total (USD)'].sum()
-    _gd   = _dg_c[_dg_c['Canal']=='Directo']['Monto Total (USD)'].sum()
-    _gab  = _dg_c[_dg_c['Canal']=='Ambos']['Monto Total (USD)'].sum()
-    _gastos_amz_c = _ga  + _gab * _pct
-    _gastos_dir_c = _gd  + _gab * (1 - _pct)
-    _neto_amz  = amazon_ing + gastos_amazon_total - _gastos_amz_c
-    _neto_dir  = directo_ing - _gastos_dir_c
-    _rent_amz  = (_neto_amz  / amazon_ing  * 100) if amazon_ing  else 0
-    _rent_dir  = (_neto_dir  / directo_ing * 100) if directo_ing else 0
-    _modo_label = '📦 Con inversión'
-else:
-    _neto_amz  = neto_amazon;        _rent_amz  = rentabilidad_amazon
-    _neto_dir  = neto_directo;       _rent_dir  = rentabilidad_directo
-    _gastos_amz_c = gastos_canal_amazon; _gastos_dir_c = gastos_no_amazon
-    _modo_label = '✅ Sin inv. pendiente'
+_neto_amz  = neto_amazon;        _rent_amz  = rentabilidad_amazon
+_neto_dir  = neto_directo;       _rent_dir  = rentabilidad_directo
+_gastos_amz_c = gastos_canal_amazon; _gastos_dir_c = gastos_no_amazon
 
 if proyectado and not df_inv.empty and 'Canal' in df_inv.columns:
     _amz_inv       = df_inv[df_inv['Canal']=='Amazon']
     _amz_inv_rev   = (_amz_inv['Stock (ajustable)'] * _amz_inv['Precio Mercado (USD)']).sum()
     _fee_pct       = abs(gastos_amazon_total) / amazon_ing if amazon_ing else 0.445
     _amz_inv_fees  = _amz_inv_rev * _fee_pct
-    _dg_einv = df_gastos[df_gastos['En inventario'] & (df_gastos['Canal']=='Amazon')] if not df_gastos.empty and 'En inventario' in df_gastos.columns else pd.DataFrame()
-    _amz_inv_costs = _dg_einv['Monto Total (USD)'].sum() if not _dg_einv.empty else 0
+    _amz_inv_costs = 0  # ya incluidos en _gastos_amz_c (todos los gastos cuentan)
     _amz_ing_proy      = amazon_ing + _amz_inv_rev
     _amz_fees_proy     = gastos_amazon_total - _amz_inv_fees
     _amz_gastos_proy   = _gastos_amz_c + _amz_inv_costs
@@ -573,7 +545,7 @@ with c1:
     <div class="canal-card" style="border-top: 3px solid {CH_AMAZON};">
       <div class="canal-name">🟠 Canal Amazon{'&nbsp;&nbsp;<span style="font-size:0.65rem;background:#3d1f0a;color:#fb923c;padding:2px 7px;border-radius:10px;border:1px solid #5a3010;">🔮 Proyectado</span>' if proyectado else ''}</div>
       <div class="canal-value" style="color:{CH_AMAZON};">${_show_amz_ing:,.2f}</div>
-      <div class="kpi-sub" style="color:{TEXT_MUTED};">{_amz_uds_label} · <em>{_modo_label}</em></div>
+      <div class="kpi-sub" style="color:{TEXT_MUTED};">{_amz_uds_label}</div>
       <hr class="divider">
       <div class="canal-row">
         <div>
@@ -597,7 +569,7 @@ with c2:
     <div class="canal-card" style="border-top: 3px solid {CH_DIRECTO};">
       <div class="canal-name">🟡 Canal Directo</div>
       <div class="canal-value" style="color:{CH_DIRECTO};">${directo_ing:,.2f}</div>
-      <div class="kpi-sub" style="color:{TEXT_MUTED};">Ingresos brutos · {unidades_directo} unidades · <em>{_modo_label}</em></div>
+      <div class="kpi-sub" style="color:{TEXT_MUTED};">Ingresos brutos · {unidades_directo} unidades</div>
       <hr class="divider">
       <div class="canal-row">
         <div>
