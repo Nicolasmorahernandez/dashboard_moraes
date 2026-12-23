@@ -25,7 +25,7 @@ Python / Streamlit / Plotly / gspread / pandas. Sin base de datos: la fuente de 
 
 ## Decisiones clave
 
-- **Stock dinámico** (jul 2026): el stock mostrado es `Comprado` (pestaña Inventario) − unidades vendidas por SKU sumando ambas hojas de Ventas; las columnas `Vendido` y `Stock (ajustable)` del Sheet son solo referencia manual del dueño. Motivo: el stock manual quedaba desactualizado. Implica que toda venta debe registrarse en las hojas de Ventas.
+- **Stock desde la hoja** (dic 2026, reemplaza el stock dinámico de jul 2026): el stock mostrado es la columna `Stock (ajustable)` de la pestaña Inventario, tal cual. Motivo: tras las ferias el dueño dejó esa pestaña como stock real (feria: llevado − vendido; 434/432/5252 y 5231 ajustados a mano; 5231 tiene Comprado=0). Las ventas nuevas ya no descuentan solas: hay que actualizar la hoja. Filas sin SKU (Luxury Keychain) se identifican por Producto.
 - **Doble escenario**: toggle "Proyectado" (asume todo cobrado/pagado) vs caja real (`Cobrado` en ventas, `Pagado` en gastos).
 - **Atribución de canal**: gastos con Canal "Ambos" se reparten proporcional al ingreso de cada canal.
 - Los montos llegan como texto con `$`/`,` y se limpian con regex en cada `cargar_*`.
