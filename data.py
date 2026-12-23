@@ -124,27 +124,6 @@ def cargar_gastos_amazon():
         return pd.DataFrame()
 
 
-def ajustar_inventario_con_ventas(df_inv, df_ventas):
-    """Stock mostrado = 'Comprado' del sheet − unidades vendidas por SKU.
-    Los valores derivados (costo y mercado) se recalculan sobre el stock restante.
-    Si el sheet no tiene columna 'Comprado', se usa 'Stock (ajustable)' como base."""
-    if df_inv.empty or df_ventas.empty or 'Unidades' not in df_ventas.columns:
-        return df_inv
-    df = df_inv.copy()
-    vendidas = (
-        df_ventas.assign(SKU=df_ventas['SKU'].astype(str).str.strip())
-        .groupby('SKU')['Unidades'].sum()
-    )
-    sku = df['SKU'].astype(str).str.strip()
-    base = df['Comprado'] if 'Comprado' in df.columns else df['Stock (ajustable)']
-    df['Stock (ajustable)'] = (base - sku.map(vendidas).fillna(0)).clip(lower=0)
-    if 'Costo Unit. (USD)' in df.columns:
-        df['Valor en Stock (USD)'] = df['Stock (ajustable)'] * df['Costo Unit. (USD)']
-    if 'Precio Mercado (USD)' in df.columns:
-        df['Valor a Mercado (USD)'] = df['Stock (ajustable)'] * df['Precio Mercado (USD)']
-    return df
-
-
 @st.cache_data(ttl=300)
 def cargar_inventario():
     try:
@@ -156,8 +135,10 @@ def cargar_inventario():
         for col in ['Comprado', 'Vendido', 'Stock (ajustable)', 'Costo Unit. (USD)', 'Valor en Stock (USD)', 'Precio Mercado (USD)', 'Valor a Mercado (USD)']:
             if col in df.columns:
                 df[col] = pd.to_numeric(df[col].astype(str).str.replace('[$,]', '', regex=True), errors='coerce').fillna(0)
-        df = df[df['SKU'].astype(str).str.strip() != '']
-        df = df[~df['SKU'].astype(str).str.strip().str.upper().str.startswith('TOTAL')]
+        # Algunos productos (p. ej. Luxury Keychain) no tienen SKU: se filtra por Producto.
+        # Las filas de total y las notas quedan fuera por no tener costo unitario.
+        prod = df['Producto'].astype(str).str.strip()
+        df = df[(prod != '') & ~prod.str.upper().str.startswith('TOTAL')]
         df = df[df['Costo Unit. (USD)'] > 0]
         if 'Canal' not in df.columns:
             df['Canal'] = 'Directo'

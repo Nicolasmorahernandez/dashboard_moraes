@@ -10,7 +10,6 @@ from data import (
     cargar_margenes,
     cargar_gastos_amazon,
     cargar_inventario,
-    ajustar_inventario_con_ventas,
 )
 
 st.set_page_config(
@@ -213,7 +212,7 @@ with st.spinner("Sincronizando con Google Sheets..."):
     df_ventas   = cargar_ventas()
     df_margenes = cargar_margenes()
     df_amazon   = cargar_gastos_amazon()
-    df_inv      = ajustar_inventario_con_ventas(cargar_inventario(), df_ventas)
+    df_inv      = cargar_inventario()
 
 # ── Filtro de mes (sidebar colapsado) ────────────────────────────
 def _generar_meses(n=14):
