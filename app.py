@@ -274,7 +274,11 @@ total_ingresos      = df_v_ing['Total (USD)'].sum() if not df_v_ing.empty else 0
 ingresos_por_cobrar = 0 if proyectado else (df_v[~df_v['Cobrado']]['Total (USD)'].sum() if (not df_v.empty and 'Cobrado' in df_v.columns) else 0)
 total_gastos_pag    = df_g_pag['Monto Total (USD)'].sum() if not df_g_pag.empty else 0
 pendientes          = 0 if proyectado else (df_g[~df_g['Pagado']]['Monto Total (USD)'].sum() if not df_g.empty else 0)
-utilidad_total      = total_ingresos - total_gastos_pag
+# Tarifas de Amazon (comisiones, FBA, publicidad, cupones): viven en la hoja Gastos Amazon, no en
+# Gastos Operativos, y Amazon las descuenta antes de pagar. Se restan de la utilidad (monto ya negativo).
+_df_amz_per    = filtrar(df_amazon) if not df_amazon.empty else df_amazon
+tarifas_amazon = abs(_df_amz_per['Monto (USD)'].sum()) if not _df_amz_per.empty else 0
+utilidad_total      = total_ingresos - total_gastos_pag - tarifas_amazon
 rentabilidad_total  = (utilidad_total / total_ingresos * 100) if total_ingresos else 0
 
 amazon_ing          = df_v_ing[df_v_ing['Canal']=='Amazon']['Total (USD)'].sum() if not df_v_ing.empty else 0
@@ -305,7 +309,7 @@ if not df_g_pag.empty and 'Tipo' in df_g_pag.columns:
 else:
     costos_directos   = total_gastos_pag
     gastos_estructura = 0
-margen_contribucion     = total_ingresos - costos_directos
+margen_contribucion     = total_ingresos - costos_directos - tarifas_amazon
 margen_contribucion_pct = (margen_contribucion / total_ingresos * 100) if total_ingresos else 0
 utilidad_operativa      = margen_contribucion - gastos_estructura
 utilidad_operativa_pct  = (utilidad_operativa / total_ingresos * 100) if total_ingresos else 0
@@ -415,6 +419,7 @@ def _pl_row(label, valor, pct, color, bold=False, indent=0, divider=False):
 
 html  = _pl_row("Ingresos cobrados",         total_ingresos,         100,                    GOLD,  bold=True)
 html += _pl_row("− Costos directos",          -costos_directos,       -costos_directos/total_ingresos*100 if total_ingresos else 0, RED,   indent=1)
+html += _pl_row("− Tarifas Amazon",           -tarifas_amazon,        -tarifas_amazon/total_ingresos*100 if total_ingresos else 0, RED,   indent=1)
 html += _pl_row("= Margen de contribución",   margen_contribucion,    margen_contribucion_pct,GREEN if margen_contribucion>=0 else RED, bold=True, divider=True)
 html += _pl_row("− Gastos de estructura",     -gastos_estructura,     -gastos_estructura/total_ingresos*100 if total_ingresos else 0, RED,   indent=1)
 html += _pl_row("= Utilidad operativa",       utilidad_operativa,     utilidad_operativa_pct, GREEN if utilidad_operativa>=0 else RED, bold=True, divider=True)
@@ -464,7 +469,8 @@ with k3:
       <div class="kpi-icon">{'📈' if utilidad_total >= 0 else '📉'}</div>
       <div class="kpi-label">Utilidad neta</div>
       <div class="kpi-value" style="color:{c};">${utilidad_total:,.2f}</div>
-      <div class="kpi-sub">Ingresos − Gastos pagados</div>
+      <div class="kpi-sub">Ingresos − gastos pagados − tarifas Amazon (${tarifas_amazon:,.0f})</div>
+      <div class="kpi-sub">Si se paga lo pendiente (${pendientes:,.0f}): ${utilidad_total - pendientes:,.2f}</div>
       {badge(rentabilidad_total)}
     </div>""", unsafe_allow_html=True)
 
